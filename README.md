@@ -77,6 +77,21 @@ Open [KycTrace](http://127.0.0.1:5173/). On a fresh backend, the upload area app
 
 Press Ctrl+C in each terminal to stop the servers. Restarting FastAPI or editing backend Python files while auto-reload is enabled clears the in-memory dataset.
 
+### UptimeRobot setup
+
+The backend responds to GET and HEAD on `/health` and `/api/health` with HTTP 200 and `Cache-Control: no-store`. GET returns `{"status":"ok"}`. This checks whether FastAPI responds even when the graph is empty. It does not run scoring or expose dataset details.
+
+1. Deploy the updated backend. Route only the health path through your public HTTPS gateway for monitoring. Keep the analyst API and documentation private.
+2. In [UptimeRobot](https://dashboard.uptimerobot.com/), add an HTTP(S) monitor named **KycTrace API**. Use your deployed backend URL followed by `/health`. If your gateway forwards only `/api`, use `/api/health`. The hosted monitor needs a publicly reachable URL.
+3. Choose HEAD or GET, set a five-minute interval, select your alert contacts and save. Expect HTTP 200. For a keyword check, use GET and check for `"status":"ok"`.
+4. Verify the public URL with the commands below. Confirm the JSON response to avoid monitoring a frontend fallback page. See [UptimeRobot’s troubleshooting guide](https://help.uptimerobot.com/en/articles/11358466-how-to-debug-a-monitor-showing-as-down-in-uptimerobot) for failed checks.
+
+```powershell
+$healthUrl = Read-Host "Enter the complete public health URL"
+curl.exe -i $healthUrl
+curl.exe -I $healthUrl
+```
+
 ### Troubleshooting
 
 | Symptom | What to check |
@@ -137,7 +152,7 @@ Run a single backend worker so all requests use the same in-memory graph.
 
 | Method | Route | Behavior |
 | --- | --- | --- |
-| GET | `/api/health` | Check server availability |
+| GET, HEAD | `/health`, `/api/health` | Check server availability |
 | GET | `/api/config/schema` | Read the current header mapping |
 | POST | `/api/config/schema` | Save a partial or complete JSON mapping |
 | GET | `/api/config/thresholds` | Read scoring weights and thresholds |

@@ -53,8 +53,12 @@ def swagger_asset(asset: Literal["swagger-ui-bundle.js", "swagger-ui.css", "favi
     return FileResponse(SWAGGER / asset)
 
 
+@app.head("/health", include_in_schema=False)
+@app.head("/api/health", include_in_schema=False)
+@app.get("/health")
 @app.get("/api/health")
-def health():
+async def health(response: Response):
+    response.headers["Cache-Control"] = "no-store"
     return {"status": "ok"}
 
 
