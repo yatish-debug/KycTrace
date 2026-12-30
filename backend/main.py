@@ -53,6 +53,18 @@ def swagger_asset(asset: Literal["swagger-ui-bundle.js", "swagger-ui.css", "favi
     return FileResponse(SWAGGER / asset)
 
 
+@app.head("/", include_in_schema=False)
+@app.get("/")
+async def root():
+    return {
+        "status": "success",
+        "message": "KycTrace Backend is Running",
+        "service": "KycTrace API",
+        "version": "1.0.0",
+        "documentation": "/docs",
+    }
+
+
 @app.head("/health", include_in_schema=False)
 @app.head("/api/health", include_in_schema=False)
 @app.get("/health")
