@@ -2,6 +2,8 @@
 
 **TEAM SHOLEY** · Prototype for the Incursion Hackathon 2027
 
+[Download the main dataset (`transactions_10000.csv`, ~1.5 MB)](https://drive.usercontent.google.com/download?id=16uJq74wnxiLhRMJml9z_eTB09Otu4uQk&export=download&confirm=t)
+
 [Download the Hinglish user manual (PDF)](output/pdf/KycTrace-User-Manual-Hinglish.pdf)
 
 KycTrace helps analysts review transaction patterns, investigate connected accounts and document case findings. FastAPI and NetworkX build and score a directed graph from an uploaded file. React and Cytoscape display the risk queue, neighborhood, transfer timeline and explanations.
