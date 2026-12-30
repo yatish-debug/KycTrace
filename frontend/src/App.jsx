@@ -6,11 +6,14 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import Workspace from './Workspace'
+import Landscape from './Landscape'
+import Lab from './Lab'
+import './research.css'
 
 const required = ['txn_id', 'src_acct', 'dst_acct', 'amount', 'timestamp']
 const count = value => value == null ? '—' : value.toLocaleString('en-IN')
 
-function Header({ summary, busy, choose, edit, tune, clear, unavailable }) {
+function Header({ summary, busy, choose, edit, tune, clear, unavailable, view, setView }) {
   return (
     <header>
       <div className="nav frame">
@@ -24,7 +27,7 @@ function Header({ summary, busy, choose, edit, tune, clear, unavailable }) {
           KycTrace
           <span>Graph Intelligence Console</span>
         </div>
-        <div className="dataset" role="status">
+        {view === 'Analyst Workspace' && <><div className="dataset" role="status">
           {summary ? <span className="file-badge font-mono" title={summary.filename}>{summary.filename}</span>
             : busy === 'sync' ? 'Checking dataset…' : unavailable ? 'Status unavailable' : 'No dataset loaded'}
         </div>
@@ -36,7 +39,11 @@ function Header({ summary, busy, choose, edit, tune, clear, unavailable }) {
           <button className="btn" disabled={!!busy || unavailable} onClick={edit}><Columns3 /> Schema</button>
           <button className="btn" disabled={!!busy || unavailable} onClick={tune}><SlidersHorizontal /> Thresholds</button>
           {summary && <button className="btn" disabled={!!busy} onClick={clear}><Trash2 /> Clear</button>}
-        </nav>
+        </nav></>}
+      </div>
+      <div className="sections frame">
+        {['Analyst Workspace', 'RBI Fraud Landscape', 'Benchmark Lab'].map(name =>
+          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
       </div>
     </header>
   )
@@ -247,6 +254,8 @@ function UploadCard({ schema, choose, upload, edit, busy, error }) {
 }
 
 export default function App() {
+  const [view, setView] = useState('Analyst Workspace')
+  const analyst = view === 'Analyst Workspace'
   const input = useRef(null)
   const [schema, setSchema] = useState(null)
   const [modal, setModal] = useState(false)
@@ -327,15 +336,17 @@ export default function App() {
     setModal(false)
   }
   return (
-    <div className={summary && !syncError ? 'shell analyzing' : 'shell'}>
+    <div className={analyst && summary && !syncError ? 'shell analyzing' : 'shell'}>
       <input type="file" hidden ref={input} accept=".csv,.json" onChange={event => {
         if (event.target.files.length) changeDataset([...event.target.files])
         event.target.value = ''
       }} />
-      <Header {...{ summary, busy, choose, edit }} tune={() => setModal('thresholds')} unavailable={!!syncError} clear={() => changeDataset()} />
-      <Metrics {...{ summary, metrics }} />
-      {summary && !syncError && <ErrorMessage message={error} />}
-      <main>
+      <Header {...{ summary, busy, choose, edit, view, setView }} tune={() => setModal('thresholds')} unavailable={!!syncError} clear={() => changeDataset()} />
+      {view === 'RBI Fraud Landscape' && <Landscape />}
+      <Lab visible={view === 'Benchmark Lab'} />
+      {analyst && <Metrics {...{ summary, metrics }} />}
+      {analyst && summary && !syncError && <ErrorMessage message={error} />}
+      <main hidden={!analyst}>
         {syncError ? <section className="card upload-card">
           <ErrorMessage message={syncError} />
           <button className="btn mt-4" onClick={() => {
@@ -344,10 +355,10 @@ export default function App() {
             setVersion(v => v + 1)
           }}>Retry connection</button>
         </section> : busy === 'sync' ? <LoaderCircle className="animate-spin text-muted" aria-label="Loading" />
-          : summary ? <Workspace key={revision} scoreVersion={scoreVersion} />
+          : summary ? <Workspace key={revision} scoreVersion={scoreVersion} refresh={async () => setMetrics(await api.metrics())} />
           : <UploadCard {...{ schema, choose, edit, busy, error }} upload={changeDataset} />}
       </main>
-      {!summary && <footer><Info size={15} />Reference benchmarks (PaySim, Elliptic, IEEE-CIS) are for method validation only — not real Indian UPI records.</footer>}
+      {(!summary || !analyst) && <footer><Info size={15} />Reference benchmarks (PaySim, Elliptic, IEEE-CIS) are for method validation only — not real Indian UPI records.</footer>}
       {modal === 'thresholds' && <ThresholdDialog close={() => setModal(false)} saved={thresholdsSaved} />}
       {modal === 'schema' && schema && <SchemaDialog schema={schema} close={() => setModal(false)} saved={next => {
         setSchema(next)

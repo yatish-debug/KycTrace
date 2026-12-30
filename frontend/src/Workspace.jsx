@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import './workspace.css'
+import { Investigation, CaseEditor } from './Investigation'
 
 const AccountGraph = lazy(() => import('./AccountGraph'))
 const amount = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -77,7 +78,7 @@ const QueueRow = memo(function QueueRow({ row, active, select, current }) {
   )
 })
 
-function RiskQueue({ selected, select, scoreVersion }) {
+function RiskQueue({ selected, select, scoreVersion, open }) {
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState('All')
   const query = useResource(fetchQueue, search.trim(), tab === 'All' ? '' : tab, search ? 220 : 0, scoreVersion)
@@ -91,6 +92,9 @@ function RiskQueue({ selected, select, scoreVersion }) {
         <h1><ListFilter />Prioritized Risk Queue
           {query.data && <span className="queue-count font-mono">{number.format(query.data.length)}</span>}
         </h1>
+        <div className="work-actions">
+          {['Rings','Cases','Validate'].map(name => <button className="btn" key={name} onClick={() => open(name)}>{name}</button>)}
+        </div>
         <label className="account-search">
           <Search size={16} />
           <input className="font-mono" type="search" placeholder="Search account ID" aria-label="Search account ID"
@@ -224,6 +228,10 @@ function CaseExports({ selected }) {
     setPending(format)
     setError('')
     try {
+      if (format === 'pdf') {
+        const { exportPdf } = await import('./brief')
+        return await exportPdf(selected)
+      }
       const { blob, filename } = await (format === 'md' ? api.exportBrief(selected) : api.exportGraph(selected, format))
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
@@ -241,8 +249,8 @@ function CaseExports({ selected }) {
   return (
     <div className="case-exports">
       {error && <div className="error" role="alert">{error}</div>}
-      {Object.entries({ md: 'Export Case Brief (.md)', graphml: 'Export GraphML', gexf: 'Export GEXF' }).map(([format, label]) =>
-        <button className={format === 'md' ? 'btn primary' : 'btn'} key={format} disabled={!!pending} onClick={() => download(format)}>
+      {Object.entries({ pdf: 'Case Brief PDF', md: 'Case Brief MD', graphml: 'Export GraphML', gexf: 'Export GEXF' }).map(([format, label]) =>
+        <button className="btn" key={format} disabled={!!pending} onClick={() => download(format)}>
           {pending === format ? <LoaderCircle className="animate-spin" /> : format === 'md' && <Download />}
           {label}
         </button>)}
@@ -250,7 +258,7 @@ function CaseExports({ selected }) {
   )
 }
 
-function AccountDetails({ selected, scoreVersion }) {
+function AccountDetails({ selected, scoreVersion, open }) {
   const query = useResource(fetchDetail, selected, undefined, 0, scoreVersion)
   const detail = query.data
   if (!detail) return <Pending {...query} />
@@ -264,6 +272,8 @@ function AccountDetails({ selected, scoreVersion }) {
     ['Min Hop Delta', f.min_hop_delta_minutes == null ? '—' : number.format(f.min_hop_delta_minutes) + ' min'],
     ['Shared Devices', number.format(f.shared_device_ids.length)],
     ['Community Size', number.format(f.community_size)],
+    ['Shared beneficiaries', number.format(detail.shared_beneficiaries.length)],
+    ['Senders / recipients', f.fan_in_count + ' / ' + f.fan_out_count],
   ]
   return (
     <div className="detail-scroll" key={selected}>
@@ -280,6 +290,10 @@ function AccountDetails({ selected, scoreVersion }) {
           <div><dt>ML score</dt><dd className="font-mono">{detail.ml_score == null ? 'N/A' : number.format(detail.ml_score)}</dd></div>
         </dl>
       </div>
+      <div className="work-actions">
+        <button className="btn primary" onClick={() => open('Money flow')}>Money flow</button>
+        <button className="btn" onClick={() => open('Beneficiaries')}>Beneficiaries</button>
+      </div>
       <h3>Key metrics</h3>
       <dl className="key-metrics">
         {stats.map(([title, value]) => <div key={title}><dt>{title}</dt><dd className="font-mono">{value}</dd></div>)}
@@ -288,30 +302,33 @@ function AccountDetails({ selected, scoreVersion }) {
         <h3>{safe ? 'Why This Account Is Not Flagged' : 'Plain-Language Reasons'}</h3>
         <ul>{reasons.map((reason, i) => <li key={i}><Evidence text={reason} /></li>)}</ul>
       </section>
+      <CaseEditor detail={detail} />
       <CaseExports selected={selected} />
     </div>
   )
 }
 
-function Inspector({ selected, scoreVersion }) {
+function Inspector({ selected, scoreVersion, open }) {
   return (
     <aside className="panel inspector" aria-label="Account explanation">
       <div className="guardrail"><ShieldCheck size={18} />
         Potential risk indicator for human review only — not proof of wrongdoing.
       </div>
-      {selected ? <AccountDetails {...{ selected, scoreVersion }} /> :
+      {selected ? <AccountDetails {...{ selected, scoreVersion, open }} /> :
         <div className="panel-empty"><FileSearch />Select an account from the queue to inspect.</div>}
     </aside>
   )
 }
 
-export default function Workspace({ scoreVersion }) {
+export default function Workspace({ scoreVersion, refresh }) {
   const [selected, select] = useState(null)
+  const [page, open] = useState('')
   return (
     <div className="workspace">
-      <RiskQueue {...{ selected, select, scoreVersion }} />
+      <RiskQueue {...{ selected, select, scoreVersion, open }} />
       <GraphPanel {...{ selected, select, scoreVersion }} />
-      <Inspector {...{ selected, scoreVersion }} />
+      <Inspector {...{ selected, scoreVersion, open }} />
+      {page && <Investigation {...{ selected, select, page, open, refresh }} />}
     </div>
   )
 }

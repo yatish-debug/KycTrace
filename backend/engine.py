@@ -73,7 +73,7 @@ def save_thresholds(config):
         path.unlink(missing_ok=True)
 
 
-def cycle_members(network):
+def cycle_members(network, witnesses=None):
     members = set()
     for component in nx.strongly_connected_components(network):
         if len(component) < 3:
@@ -84,20 +84,24 @@ def cycle_members(network):
         def search(node, path, targets):
             if len(path) >= 3 and node in targets:
                 members.update(path)
+                if witnesses is not None:
+                    witnesses.append(path)
                 return True
             if len(path) == 4:
-                for end in outgoing[node] & targets:
+                for end in sorted(outgoing[node] & targets):
                     if end not in path:
                         members.update(path)
                         members.add(end)
+                        if witnesses is not None:
+                            witnesses.append(path + (end,))
                         return True
                 return False
-            for other in outgoing[node]:
+            for other in sorted(outgoing[node]):
                 if other not in path and search(other, path + (other,), targets):
                     return True
             return False
 
-        for root in component:
+        for root in sorted(component):
             if root not in members:
                 search(root, (root,), incoming[root])
     return members
@@ -213,9 +217,9 @@ def classify_label(value):
                 "clean", "no", "non-mule", "non_mule", "not mule", "non-fraud", "genuine"}:
         return False
     try:
-        return float(text) != 0
+        return {0: False, 1: True}.get(float(text))
     except ValueError:
-        return True
+        return True if text in {"true", "yes", "positive", "mule", "fraud", "fraudulent", "illicit"} else None
 
 
 def evaluate(accounts, labels):
@@ -235,22 +239,27 @@ def evaluate(accounts, labels):
     }
 
 
-def anomaly_scores(features, config):
-    if len(features) < 10:
+def anomaly_scores(features, config, reference=None):
+    training = features if reference is None else reference
+    if len(training) < 10:
         return {}
     excluded = {"community_id", "shared_device_ids", "fan_in_count", "fan_out_count",
                 "repeat_volume", "repeat_volume_ratio"}
     columns = [key for key in next(iter(features.values())) if key not in excluded]
-    matrix = np.array([[row[k] for k in columns] for row in features.values()], dtype=float)
-    for column in matrix.T:
-        missing = np.isnan(column)
-        if missing.any() and not missing.all():
-            column[missing] = np.median(column[~missing])
-    scaled = StandardScaler().fit_transform(matrix[:, ~np.isnan(matrix).all(axis=0)])
+    matrix = np.array([[row[k] for k in columns] for row in training.values()], dtype=float)
+    keep = ~np.isnan(matrix).all(axis=0)
+    matrix = matrix[:, keep]
+    medians = np.nanmedian(matrix, axis=0)
+    scaler = StandardScaler()
+    scaled = scaler.fit_transform(np.where(np.isnan(matrix), medians, matrix))
     model = IsolationForest(contamination=config["isolation_forest_contamination"], random_state=0)
     model.fit(scaled)
     raw = -model.score_samples(scaled)
-    normalized = MinMaxScaler(feature_range=(0, 100)).fit_transform(raw[:, None])
+    normalizer = MinMaxScaler(feature_range=(0, 100), clip=True).fit(raw[:, None])
+    if reference is not None:
+        test = np.array([[row[k] for k in columns] for row in features.values()], dtype=float)[:, keep]
+        raw = -model.score_samples(scaler.transform(np.where(np.isnan(test), medians, test)))
+    normalized = normalizer.transform(raw[:, None])
     return dict(zip(features, normalized.ravel().tolist()))
 
 
@@ -351,10 +360,10 @@ def final_score(rule, ml, config):
     return round(min(100.0, max(0.0, combined)), 1)
 
 
-def analyze_graph(graph, config=None):
+def analyze_graph(graph, config=None, reference=None):
     config = load_thresholds() if config is None else validate_thresholds(config)
     features, labels = extract_features(graph, config)
-    anomalies = anomaly_scores(features, config)
+    anomalies = anomaly_scores(features, config, reference)
     accounts = {}
     for key, row in features.items():
         points = rule_points(row, config)

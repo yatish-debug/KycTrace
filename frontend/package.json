@@ -11,7 +11,9 @@
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
     "cytoscape": "^3.35.1",
+    "d3-sankey": "^0.12.3",
     "lucide-react": "^1.97.0",
+    "pdfmake": "^0.2.20",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "swagger-ui-dist": "^5.36.0"

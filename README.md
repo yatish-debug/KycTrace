@@ -10,6 +10,22 @@ KycTrace helps analysts review transaction patterns, investigate connected accou
 >
 > Reference benchmarks (PaySim, Elliptic, IEEE-CIS) are for method validation only — not real Indian UPI records.
 
+## RBI Fraud Landscape and Benchmark Lab
+
+Open **RBI Fraud Landscape** and select either summary card to switch the annual chart between cases in lakh and amounts in ₹ crore. The offline 2021–2025 table comes from NCRP figures published in [RBI’s 9 April 2026 discussion paper, paragraph xi](https://rbi.org.in/SCRIPTS/PublicationsView.aspx?id=23810). These national reports cover digital payments across channels. They never enter scoring.
+
+Open **Benchmark Lab**, select a dataset and press **Run … ZIP**. Choose the original Kaggle ZIP without extracting it. Keep the tab open until processing finishes. Run one archive at a time. Save **Report JSON** for a durable record of the aggregate results. **Clear lab results** removes all three reports. A backend restart also clears them. Neither action in the lab changes the analyst graph or thresholds.
+
+| Dataset | ZIP contents and evaluation |
+| --- | --- |
+| [PaySim](https://www.kaggle.com/datasets/ealaxi/paysim1) | One simulated mobile-money CSV. Predict isFraud from type, amount, opening balances and sender opening balance minus amount. Post-transfer balances and isFlaggedFraud are excluded. Simulation rules can make these patterns unusually easy to detect. |
+| [Elliptic](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) | Include elliptic_txs_classes.csv, elliptic_txs_features.csv and elliptic_txs_edgelist.csv. Class 1 is illicit and 2 is licit. The first 93 local attributes after ID and time plus in/out degrees describe each transaction. Unknown nodes contribute only to graph structure. Degrees use the full time step, so evaluation is retrospective. |
+| [IEEE-CIS](https://www.kaggle.com/competitions/ieee-fraud-detection/data) | Join train_transaction.csv with train_identity.csv on TransactionID. Predict isFraud using amount, ProductCD, card4, card6, addr1, dist1, C1, C13, D1 and DeviceType. Missing numeric values use −1. Unlabeled competition test data and sample submissions are ignored. |
+
+Each run fits a separate scikit-learn decision tree with maximum depth 10, minimum leaf size 20 and seed 42. The split uses the lower 80th percentile of labeled transaction times. All ties at the boundary go into the holdout. The holdout includes every labeled record from that point on. The API returns ratios, with null for undefined rates. Precision is TP/(TP+FP), recall is TP/(TP+FN) and false-alert rate is FP/(FP+TN). These are transaction benchmarks and cannot establish live account-level performance.
+
+Use POST /api/benchmarks/{dataset} with multipart field `file` and dataset `paysim`, `elliptic` or `ieee`. GET /api/benchmarks lists successful reports and DELETE /api/benchmarks clears them. Use trusted archives up to 2 GB uncompressed. The local upload handler may temporarily spool large files to disk during processing. The app retains only aggregate reports and filenames in server memory. Keep archives outside the repository.
+
 The application starts empty and uses no database. One backend process holds one active dataset shared by all connected tabs. **Clear**, a replacement upload or a backend restart discards the previous analysis. Schema and threshold settings persist on disk. Downloaded reports may contain sensitive identifiers and remain on your computer after clearing the graph.
 
 ## Local setup on Windows
@@ -151,7 +167,17 @@ The separate repeat activity rule counts counterparties with at least two transf
 
 With at least ten accounts, Isolation Forest uses standardized numeric features and excludes identifiers, labels, duplicate fan counts and the new repeated volume fields. Missing measurements are filled with the observed column median for ML only. Entirely missing columns are omitted. Anomaly scores are scaled relative to the uploaded accounts. The default blend uses 65% rules and 35% ML. Smaller uploads use rules alone.
 
-Evaluation covers accounts involved in labeled transfers. Both endpoints inherit the transaction label and any positive label takes precedence. Zero, false and benign labels count as negatives. Unrecognized nonempty categories count as positives. Undefined rates are null. Scores are screening signals, not calibrated probabilities.
+By default both endpoints inherit recognized transaction labels. Positive labels take precedence. Zero, false and benign labels count as negatives. One, true, mule and fraud count as positives. Unrecognized values are excluded until explicitly mapped. Undefined rates are null. A risk score is a screening signal and does not measure the probability of wrongdoing.
+
+## Investigating an uploaded graph
+
+1. Open **Validate** in the risk queue. Inspect label frequencies, missing labels, duplicate transaction IDs, nonpositive amounts and entity counts. Use the provider's data dictionary to map each class to a positive or negative source, destination, both endpoints or exclusion. An endpoint without a mapped observation remains unknown. Applying this mapping changes only the evaluation and lasts for this dataset session. A transaction fraud label alone cannot establish a mule account.
+2. To evaluate a separate account graph, select a previously unused labeled CSV or JSON in **Validate**, map its labels and run the test. Use a consistent ID namespace. Duplicate IDs, nonpositive amounts and transaction ID overlap block evaluation. Check the shared-account count and file provenance before describing the test as independent. Current thresholds are used. Scaling, imputation, Isolation Forest and anomaly normalization are fitted on active graph features. Graph structure and peer volumes are computed within the test graph. No test file replaces the live data. Testing a split from an already tuned file is only a workflow check.
+3. **Rings** shows representative directed cycles of three to five distinct accounts. The bounded search stops at the first qualifying cycle for each uncovered root. Paths can overlap. Ranking uses flagged member count, mean score and volume of internal transfers. Cycles need not occur chronologically. Select a member to investigate. **Beneficiaries** groups distinct sources by shared recipient identifier. Common merchants and family accounts can create legitimate links.
+4. Select **Money flow** on an account to compare observed receipts and payments in a Sankey diagram. **FIFO estimate** follows one incoming transaction for up to six onward hops using the oldest recorded credits first. It excludes self-transfers and nonpositive amounts. Credits at a given timestamp become available only after debits at that timestamp. Ties use transaction ID order. Unfunded portions are untracked. Bands show the allocated portion, and the table also shows the full payment. Never add values across hops to estimate total loss. Unknown opening balances, other accounts, mixed currencies and incomplete history can invalidate assumptions.
+5. Expand **Case notes & review status**, save the current assessment, then use **Cases** to return to it. Notes and status are kept in server memory for the active graph and shared by local clients. Save edits before switching accounts. Use **Case Brief PDF** or **Case Brief MD** to retain a copy before clearing, replacing or restarting. The PDF is generated locally in the browser, including the actual two-hop timeline. Handle downloaded files as sensitive records.
+
+The investigation API uses GET `/api/investigations`, GET `/api/accounts/{account_id}/trail?seed={txn_id}&hops=3`, POST `/api/accounts/{account_id}/case` and POST `/api/validation`. Use the session identifier from investigations for case updates and validation. Validation accepts multipart fields `session`, optional `file` and optional JSON string `mapping`. Omit the mapping for inspection only.
 
 ### Compare scoring methods
 

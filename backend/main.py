@@ -1,19 +1,23 @@
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse
 
 if __package__:
-    from . import engine, exporter
+    from . import benchmarks, engine, exporter, investigation
     from .graph_builder import build_graph, load_schema, update_schema
 else:
+    import benchmarks
     import engine
     import exporter
+    import investigation
     from graph_builder import build_graph, load_schema, update_schema
 
 app = FastAPI(title="KycTrace | FZ-2: MuleTrace India", docs_url=None, redoc_url=None)
@@ -25,6 +29,7 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
 )
 
+app.include_router(benchmarks.router)
 state_lock = Lock()
 analysis_lock = Lock()
 app_state = dict.fromkeys(("graph", "dataframe", "summary", "results"))
@@ -87,7 +92,11 @@ def update_thresholds(changes: dict):
         with analysis_lock:
             config = engine.merge_thresholds(changes)
             graph = app_state["graph"]
-            results = engine.analyze_graph(graph, config) if graph is not None else None
+            results = None
+            if graph is not None:
+                results = investigation.prepare(graph, engine.analyze_graph(graph, config), app_state["results"])
+                if results["mapping"] is not None:
+                    results["metrics"] = engine.evaluate(results["accounts"], investigation.ground_truth(graph, results["mapping"]))
             with state_lock:
                 engine.save_thresholds(config)
                 app_state["results"] = results
@@ -101,7 +110,7 @@ def upload_graph(file: UploadFile):
     try:
         graph, dataframe, summary = build_graph(file.file, file.filename or "")
         with analysis_lock:
-            results = engine.analyze_graph(graph)
+            results = investigation.prepare(graph, engine.analyze_graph(graph))
             with state_lock:
                 app_state.update(graph=graph, dataframe=dataframe, summary=summary, results=results)
     except (ValueError, OverflowError) as exc:
@@ -177,6 +186,10 @@ def detail_for(account_id, state):
         "reasons": result["reasons"],
         "protective_reasons": result["protective_reasons"],
         "counterparties": sorted(n for n in neighbors if n in accounts and n != account_id),
+        "shared_beneficiaries": results["shared"].get(account_id, []),
+        "case": results["cases"].get(account_id),
+        "session": results["session"],
+        "filename": state[2]["filename"],
     }
 
 
@@ -224,6 +237,10 @@ def export_brief(account_id: str, state=Depends(account_dataset)):
     brief = exporter.generate_case_brief_md(
         detail_for(account_id, state), exporter.replay_events(graph, account_id), summary
     )
+    case = state[1]["cases"].get(account_id)
+    if case:
+        brief += f"\n## Analyst review\n\n{case['status']} · {case['updated']}\n\n"
+        brief += "\n".join("    " + line for line in case["notes"].splitlines()) + "\n"
     return download(brief, account_id, "md", "text/markdown")
 
 
@@ -238,3 +255,70 @@ def export_graph(
         raise HTTPException(400, "Supported graph formats are graphml and gexf.")
     content = exporter.export_subgraph_bytes(state[0], account_id, fmt, hops)
     return download(content, account_id, fmt, types[fmt])
+
+
+@app.get("/api/investigations")
+def investigations(state=Depends(dataset)):
+    graph, results, summary = state
+    shared = [{"id": node[1], "members": sorted(graph.predecessors(node))}
+              for node in graph if isinstance(node, tuple) and node[0] == "beneficiary" and graph.in_degree(node) > 1]
+    return {"groups": results["groups"], "cases": results["cases"].copy(),
+            "shared": sorted(shared, key=lambda row: -len(row["members"])),
+            "session": results["session"], "mapping": results["mapping"], "disclaimer": exporter.RISK_DISCLAIMER}
+
+
+@app.post("/api/accounts/{account_id}/case")
+def save_case(account_id: str, data: dict[str, str]):
+    with analysis_lock:
+        _, results, _ = account_dataset(account_id, dataset())
+        if results["session"] != data.get("session"):
+            raise HTTPException(409, "Dataset changed. Reopen the account.")
+        notes = data.get("notes", "").strip()
+        if data.get("status") not in ("Open", "In review", "Escalated", "Closed") or len(notes) > 4000:
+            raise HTTPException(400, "Select a review status and use at most 4000 characters.")
+        row = dict(status=data["status"], notes=notes, updated=datetime.now(timezone.utc).isoformat())
+        results["cases"][account_id] = row
+        return row
+
+
+@app.get("/api/accounts/{account_id}/trail")
+def trail(account_id: str, seed: str | None = None, hops: int = Query(3, ge=1, le=6), state=Depends(account_dataset)):
+    try:
+        return investigation.trace(state[0], account_id, seed, hops)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/validation")
+def validate_file(file: UploadFile | None = None, mapping: str | None = Form(None), session: str = Form("")):
+    try:
+        with analysis_lock:
+            active, results, summary = dataset()
+            if session != results["session"]:
+                raise HTTPException(409, "Dataset changed. Reopen validation.")
+            graph = active
+            if file:
+                graph, _, summary = build_graph(file.file, file.filename or "")
+            report = investigation.validate(graph, summary, active if file else None)
+            if mapping is None:
+                return report
+            rules = json.loads(mapping)
+            if not isinstance(rules, dict):
+                raise ValueError("Expected a label mapping.")
+            labels = investigation.ground_truth(graph, rules)
+            if not labels:
+                raise ValueError("No mapped account labels available.")
+            if report["duplicates"] or report["nonpositive"] or report.get("overlap"):
+                raise ValueError("Resolve repeated transaction IDs, file overlap and nonpositive amounts first.")
+            if file:
+                reference = {key: row["features"] for key, row in results["accounts"].items()}
+                accounts = engine.analyze_graph(graph, reference=reference)["accounts"]
+            else:
+                accounts = results["accounts"]
+            metrics = engine.evaluate(accounts, labels)
+            if not file:
+                with state_lock:
+                    app_state["results"] = dict(results, metrics=metrics, mapping=rules)
+            return dict(report, metrics=metrics, evaluated=len(labels), positives=sum(labels.values()))
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(400, str(exc)) from exc

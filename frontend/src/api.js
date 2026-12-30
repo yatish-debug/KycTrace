@@ -10,7 +10,8 @@ async function request(path, { method = 'GET', data, file, params, download, sig
     if (value != null && value !== '') url.searchParams.set(key, value)
   }
   const options = { method, cache: 'no-store', signal }
-  if (file) {
+  if (data instanceof FormData) options.body = data
+  else if (file) {
     options.body = new FormData()
     options.body.append('file', file)
   } else if (data) {
@@ -35,6 +36,19 @@ async function request(path, { method = 'GET', data, file, params, download, sig
 }
 
 export const api = {
+  investigations: () => request('/investigations'),
+  trail: (id, seed, hops) => request(accountPath(id) + '/trail', { params: { seed, hops } }),
+  saveCase: (id, data) => request(accountPath(id) + '/case', { method: 'POST', data }),
+  validate: (session, file, mapping) => {
+    const data = new FormData()
+    data.append('session', session)
+    if (file) data.append('file', file)
+    if (mapping) data.append('mapping', JSON.stringify(mapping))
+    return request('/validation', { method: 'POST', data })
+  },
+  benchmarks: () => request('/benchmarks'),
+  benchmark: (dataset, file) => request('/benchmarks/' + dataset, { method: 'POST', file }),
+  clearBenchmarks: () => request('/benchmarks', { method: 'DELETE' }),
   health: () => request('/health'),
   status: () => request('/graph/status'),
   schema: () => request('/config/schema'),

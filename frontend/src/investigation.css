@@ -1,0 +1,27 @@
+.work-actions, .members { display:flex; gap:7px; margin:10px 0; flex-wrap:wrap; align-items:center; }
+.panel .work-actions .btn { flex:1; height:32px; padding:0 6px; font-size:12px; }
+.investigation { width:min(980px,96vw); padding:24px; overflow:auto; }
+.investigation h3 { font-weight:650; font-size:17px; margin:16px 0 5px; }
+.investigation .guardrail { background:var(--color-subtle); padding:10px; border:1px solid var(--color-border); }
+.investigation p { margin:6px 0 10px; font-size:13px; white-space:pre-wrap; }
+.investigation article { padding:14px 0; border-bottom:1px solid var(--color-border); overflow-wrap:anywhere; }
+.investigation small, .review small { display:block; margin:6px 0; color:var(--color-muted); }
+.members button, .checks span { padding:6px 10px; border:1px solid var(--color-border); background:var(--color-app); border-radius:6px; }
+.members button, .checks strong, .flow-scroll td, .flow-scroll text, .investigation select { font-family:var(--font-mono); font-size:12px; }
+.members button:hover, .flow-scroll tr[aria-selected=true] { background:var(--color-subtle); }
+.checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-block:14px; font-size:12px; }
+.checks strong { display:block; font-size:16px; }
+.investigation select, .review select, .review textarea, .investigation input[type=search] { max-width:100%; min-width:0; border:1px solid var(--color-border); border-radius:6px; padding:8px; background:var(--color-surface); }
+.investigation .role-map { grid-template-columns:minmax(0,1fr) minmax(0,1fr); overflow-wrap:anywhere; }
+.detail-scroll > .work-actions { margin:12px 12px 0; }
+.review { margin:14px 12px; border-top:1px solid var(--color-border); padding-top:12px; font-size:13px; }
+.review summary { cursor:pointer; font-weight:600; }
+.review select, .review textarea { width:100%; margin-block:6px; }
+.flow-scroll { overflow:auto; max-height:395px; border:1px solid var(--color-border); margin-top:10px; }
+.flow-scroll svg { max-width:none; }
+.flow-scroll g { cursor:pointer; }
+.flow-scroll text { fill:var(--color-primary); paint-order:stroke; stroke:var(--color-surface); stroke-width:3px; }
+.flow-scroll table { width:100%; text-align:left; font-size:12px; }
+.flow-scroll td, .flow-scroll th { padding:8px; border-bottom:1px solid var(--color-border); white-space:nowrap; }
+.flow-scroll th { position:sticky; top:0; background:var(--color-subtle); }
+@media(max-width:680px) { .investigation { padding:14px; } .investigation .btn { padding-inline:8px; font-size:12px; } }
