@@ -23,7 +23,11 @@ else:
 app = FastAPI(title="KycTrace | FZ-2: MuleTrace India", docs_url=None, redoc_url=None)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://frontend-three-murex-62.vercel.app",
+    ],
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
     expose_headers=["Content-Disposition"],
