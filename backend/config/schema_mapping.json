@@ -1,0 +1,10 @@
+{
+  "txn_id": "transaction_id",
+  "src_acct": "source_account_id",
+  "dst_acct": "destination_account_id",
+  "amount": "amount",
+  "timestamp": "timestamp",
+  "device_id": "device_id",
+  "beneficiary_id": "beneficiary_id",
+  "label": "label"
+}
