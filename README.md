@@ -6,6 +6,8 @@
 
 [Download the Hinglish user manual (PDF, ~149 KB)](https://drive.usercontent.google.com/download?id=1ds6KZ7gEBcZFAFNoIW6p2iTYWoSJBTfj&export=download&confirm=t)
 
+[▶ Play demo video in your browser (4 min, 1080p)](https://cdn.jsdelivr.net/gh/yatish-debug/KycTrace@acb0d6e0181ff618e61936bfab22fcdbd020c440/output/KycTrace-Showcase.mp4)
+
 KycTrace helps analysts review transaction patterns, investigate connected accounts and document case findings. FastAPI and NetworkX build and score a directed graph from an uploaded file. React and Cytoscape display the risk queue, neighborhood, transfer timeline and explanations.
 
 > Potential risk indicator for human review only — not proof of wrongdoing.
