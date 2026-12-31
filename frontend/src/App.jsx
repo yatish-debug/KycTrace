@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpFromLine, CircleAlert, Columns3,
+  ArrowUpFromLine, CircleAlert, Columns3, Download,
   Flag, FolderOpen, Info, LoaderCircle, Pencil, ScanSearch, Target, Trash2,
   SlidersHorizontal, TriangleAlert, Upload, Users, X,
 } from 'lucide-react'
@@ -222,6 +222,21 @@ function UploadArt() {
   )
 }
 
+function TestDatasetDownload() {
+  return (
+    <div className="test-download">
+      <a className="btn" href="https://drive.usercontent.google.com/download?id=16uJq74wnxiLhRMJml9z_eTB09Otu4uQk&export=download&confirm=t"
+        download="transactions_10000.csv" rel="noreferrer">
+        <Download aria-hidden="true" /> Download test dataset
+      </a>
+      <div>
+        <code>transactions_10000.csv</code> · <span className="font-mono">1.5 MB</span>
+        <div>Upload the downloaded CSV to try the demo.</div>
+      </div>
+    </div>
+  )
+}
+
 function UploadCard({ schema, choose, upload, edit, busy, error }) {
   const [drag, setDrag] = useState(false)
   return (
@@ -242,6 +257,7 @@ function UploadCard({ schema, choose, upload, edit, busy, error }) {
         <span className="btn"><FolderOpen /> Browse files</span>
       </button>
       <ErrorMessage message={error} />
+      <TestDatasetDownload />
       <div className="column-heading">
         <h2><Columns3 size={16} /> Required columns</h2>
         <button onClick={edit} disabled={!!busy || !schema}><Pencil size={14} /> Edit schema</button>
@@ -349,6 +365,7 @@ export default function App() {
       <main hidden={!analyst}>
         {syncError ? <section className="card upload-card">
           <ErrorMessage message={syncError} />
+          <TestDatasetDownload />
           <button className="btn mt-4" onClick={() => {
             setSyncError('')
             setBusy('sync')
