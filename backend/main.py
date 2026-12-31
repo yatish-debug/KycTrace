@@ -1,14 +1,18 @@
 import json
+import zlib
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 from typing import Literal
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.middleware.gzip import GZipMiddleware
 
 if __package__:
     from . import benchmarks, engine, exporter, investigation
@@ -21,6 +25,7 @@ else:
     from graph_builder import build_graph, load_schema, update_schema
 
 app = FastAPI(title="KycTrace | FZ-2: MuleTrace India", docs_url=None, redoc_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -30,7 +35,7 @@ app.add_middleware(
     ],
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "Server-Timing"],
 )
 
 app.include_router(benchmarks.router)
@@ -79,9 +84,11 @@ async def health(response: Response):
 
 
 @app.get("/api/graph/status")
-def graph_status():
+def graph_status(workspace: bool = False):
     with state_lock:
-        summary = app_state["summary"]
+        graph, results, summary = app_state["graph"], app_state["results"], app_state["summary"]
+    if workspace:
+        return workspace_response(graph, results, summary)
     if summary is None:
         return {"loaded": False}
     return {"loaded": True, "summary": summary}
@@ -125,16 +132,45 @@ def update_thresholds(changes: dict):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/graph/upload")
-def upload_graph(file: UploadFile):
+GZIP_LIMIT = 16 * 1024 * 1024
+
+
+def upload_stream(file):
+    if file.content_type != "application/gzip":
+        return file.file
+    compressed = file.file.read(GZIP_LIMIT + 1)
+    if len(compressed) > GZIP_LIMIT:
+        raise ValueError("Compressed upload exceeds the size limit.")
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
-        graph, dataframe, summary = build_graph(file.file, file.filename or "")
+        raw = decoder.decompress(compressed, GZIP_LIMIT + 1)
+    except zlib.error as exc:
+        raise ValueError("Invalid compressed upload.") from exc
+    if len(raw) > GZIP_LIMIT or not decoder.eof or decoder.unused_data:
+        raise ValueError("Invalid or oversized compressed upload.")
+    return BytesIO(raw)
+
+
+@app.post("/api/graph/upload")
+def upload_graph(file: UploadFile, workspace: bool = False):
+    start = perf_counter()
+    try:
+        graph, dataframe, summary = build_graph(upload_stream(file), file.filename or "")
+        built = perf_counter()
         with analysis_lock:
             results = investigation.prepare(graph, engine.analyze_graph(graph))
             with state_lock:
                 app_state.update(graph=graph, dataframe=dataframe, summary=summary, results=results)
     except (ValueError, OverflowError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if workspace:
+        scored = perf_counter()
+        response = workspace_response(graph, results, summary)
+        response.headers["Server-Timing"] = (
+            f"build;dur={(built-start)*1000:.1f}, analysis;dur={(scored-built)*1000:.1f}, "
+            f"workspace;dur={(perf_counter()-scored)*1000:.1f}"
+        )
+        return response
     return summary
 
 
@@ -243,6 +279,19 @@ def metrics(state=Depends(dataset)):
     }
 
 
+def workspace_response(graph, results, summary):
+    payload = {"loaded": summary is not None, "gzip_limit": GZIP_LIMIT}
+    if summary is not None:
+        rows = [
+            dict(account_id=key, risk_score=row["final_score"], severity=row["severity"], top_reason=row["top_reason"])
+            for key, row in results["accounts"].items()
+        ]
+        rows.sort(key=lambda row: (-row["risk_score"], row["account_id"]))
+        payload.update(summary=summary, metrics=metrics((graph, results, summary)),
+                       queue=rows, disclaimer=exporter.RISK_DISCLAIMER)
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
 def download(content, account_id, extension, media_type):
     filename = quote(f"kyctrace-{account_id}.{extension}", safe="")
     return Response(content, media_type=media_type, headers={
@@ -282,7 +331,7 @@ def investigations(state=Depends(dataset)):
     graph, results, summary = state
     shared = [{"id": node[1], "members": sorted(graph.predecessors(node))}
               for node in graph if isinstance(node, tuple) and node[0] == "beneficiary" and graph.in_degree(node) > 1]
-    return {"groups": results["groups"], "cases": results["cases"].copy(),
+    return {"groups": investigation.ranked_groups(graph, results), "cases": results["cases"].copy(),
             "shared": sorted(shared, key=lambda row: -len(row["members"])),
             "session": results["session"], "mapping": results["mapping"], "disclaimer": exporter.RISK_DISCLAIMER}
 

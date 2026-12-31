@@ -79,6 +79,7 @@ def cycle_members(network, witnesses=None):
         if len(component) < 3:
             continue
         outgoing = {n: set(network.successors(n)) & component for n in component}
+        ordered = {n: sorted(edges) for n, edges in outgoing.items()}
         incoming = {n: set(network.predecessors(n)) & component for n in component}
 
         def search(node, path, targets):
@@ -96,7 +97,7 @@ def cycle_members(network, witnesses=None):
                             witnesses.append(path + (end,))
                         return True
                 return False
-            for other in sorted(outgoing[node]):
+            for other in ordered[node]:
                 if other not in path and search(other, path + (other,), targets):
                     return True
             return False
@@ -111,15 +112,18 @@ def timing_features(incoming, outgoing, events, config):
     incoming.sort()
     events.sort()
     window = config["rapid_hop_minutes"]
+    minute = timedelta(minutes=1)
+    gap = timedelta(days=config["dormant_gap_days"])
+    interval = timedelta(minutes=window)
     deltas = []
     for time in outgoing:
         index = bisect_left(incoming, time)
         if index:
-            deltas.append(float((time - incoming[index - 1]) / timedelta(minutes=1)))
+            deltas.append(float((time - incoming[index - 1]) / minute))
     burst = config["velocity_min_transactions"]
     dormant = any(
-        events[i] - events[i - 1] > timedelta(days=config["dormant_gap_days"])
-        and events[i + burst - 1] - events[i] <= timedelta(minutes=window)
+        events[i] - events[i - 1] > gap
+        and events[i + burst - 1] - events[i] <= interval
         for i in range(1, len(events) - burst + 1)
     )
     return {
@@ -129,7 +133,7 @@ def timing_features(incoming, outgoing, events, config):
     }
 
 
-def extract_features(graph, config):
+def extract_features(graph, config, witnesses=None):
     accounts = [n for n, data in graph.nodes(data=True) if data["node_type"] == "account"]
     network = nx.DiGraph()
     network.add_nodes_from(accounts)
@@ -155,8 +159,11 @@ def extract_features(graph, config):
             for account in (src, dst):
                 labels[account] = labels.get(account, False) or label
 
-    cycles = cycle_members(network)
-    groups = nx.community.louvain_communities(network.to_undirected(), seed=0)
+    cycles = cycle_members(network, witnesses)
+    projection = nx.Graph()
+    projection.add_nodes_from(accounts)
+    projection.add_edges_from(network.edges)
+    groups = nx.community.louvain_communities(projection, seed=0)
     communities = {n: (i, len(group)) for i, group in enumerate(groups) for n in group}
     features = {}
     for account in accounts:
@@ -362,7 +369,8 @@ def final_score(rule, ml, config):
 
 def analyze_graph(graph, config=None, reference=None):
     config = load_thresholds() if config is None else validate_thresholds(config)
-    features, labels = extract_features(graph, config)
+    paths = []
+    features, labels = extract_features(graph, config, paths)
     anomalies = anomaly_scores(features, config, reference)
     accounts = {}
     for key, row in features.items():
@@ -395,4 +403,4 @@ def analyze_graph(graph, config=None, reference=None):
             "final_score": score, "severity": severity, "flagged": severity == "High",
             "reasons": reasons, "protective_reasons": protective, "top_reason": top_reason,
         }
-    return {"accounts": accounts, "metrics": evaluate(accounts, labels)}
+    return {"accounts": accounts, "metrics": evaluate(accounts, labels), "cycle_paths": paths}

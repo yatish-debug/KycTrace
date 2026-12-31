@@ -276,6 +276,8 @@ export default function App() {
   const [schema, setSchema] = useState(null)
   const [modal, setModal] = useState(false)
   const [summary, setSummary] = useState(null)
+  const gzipLimit = useRef(0)
+  const [queue, setQueue] = useState(null)
   const [metrics, setMetrics] = useState(null)
   const [busy, setBusy] = useState('sync')
   const [error, setError] = useState('')
@@ -291,9 +293,11 @@ export default function App() {
         const [status, mapping] = await Promise.all([api.status(), api.schema()])
         if (!active) return
         setSchema(mapping)
+        gzipLimit.current = status.gzip_limit ?? 0
+        setQueue(status.queue?.map(row => ({ ...row, disclaimer: status.disclaimer })) ?? null)
         setSummary(status.summary ?? null)
-        setMetrics(null)
-        if (status.loaded) {
+        setMetrics(status.metrics ?? null)
+        if (status.loaded && !status.metrics) {
           const scores = await api.metrics()
           if (active) setMetrics(scores)
         }
@@ -317,13 +321,14 @@ export default function App() {
     setError('')
     try {
       let next = null
-      if (files) next = await api.upload(files[0])
+      if (files) next = await api.upload(files[0], gzipLimit.current)
       else await api.clear()
-      setSummary(next)
+      setSummary(next?.summary ?? next)
+      setQueue(next?.queue?.map(row => ({ ...row, disclaimer: next.disclaimer })) ?? null)
       setRevision(value => value + 1)
       setSyncError('')
-      setMetrics(null)
-      if (next) {
+      setMetrics(next?.metrics ?? null)
+      if (next && !next.metrics) {
         try {
           setMetrics(await api.metrics())
         } catch (err) {
@@ -343,6 +348,7 @@ export default function App() {
     if (summary) {
       try {
         setMetrics(await api.metrics())
+        setQueue(null)
         setScoreVersion(value => value + 1)
       } catch (err) {
         setMetrics(null)
@@ -372,7 +378,7 @@ export default function App() {
             setVersion(v => v + 1)
           }}>Retry connection</button>
         </section> : busy === 'sync' ? <LoaderCircle className="animate-spin text-muted" aria-label="Loading" />
-          : summary ? <Workspace key={revision} scoreVersion={scoreVersion} refresh={async () => setMetrics(await api.metrics())} />
+          : summary ? <Workspace key={revision} queue={queue} scoreVersion={scoreVersion} refresh={async () => setMetrics(await api.metrics())} />
           : <UploadCard {...{ schema, choose, edit, busy, error }} upload={changeDataset} />}
       </main>
       {(!summary || !analyst) && <footer><Info size={15} />Reference benchmarks (PaySim, Elliptic, IEEE-CIS) are for method validation only — not real Indian UPI records.</footer>}

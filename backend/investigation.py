@@ -3,13 +3,6 @@ from decimal import Decimal
 from itertools import groupby
 from uuid import uuid4
 
-import networkx as nx
-
-if __package__:
-    from .engine import cycle_members
-else:
-    from engine import cycle_members
-
 
 def transfers(graph):
     for src, dst, edge in graph.edges(data=True):
@@ -62,21 +55,21 @@ def prepare(graph, results, previous=None):
     results["cases"] = previous["cases"] if previous else {}
     results["session"] = previous["session"] if previous else uuid4().hex
     results["mapping"] = previous["mapping"] if previous else None
-    network = nx.DiGraph()
-    for src, dst, edge in transfers(graph):
-        if src != dst:
-            network.add_edge(src, dst)
-    groups = []
-    accounts = results["accounts"]
     shared = defaultdict(list)
     for node, data in graph.nodes(data=True):
         if data["node_type"] == "beneficiary" and graph.in_degree(node) > 1:
             for account in graph.predecessors(node):
                 shared[account].append(data["identifier"])
     results["shared"] = shared
-    paths = []
-    cycle_members(network, paths)
-    for path in paths:
+    return results
+
+
+def ranked_groups(graph, results):
+    if "groups" in results:
+        return results["groups"]
+    groups = []
+    accounts = results["accounts"]
+    for path in results["cycle_paths"]:
         members = set(path)
         ordered = sorted(members, key=lambda k: (-accounts[k]["final_score"], k))
         entities = Counter()
@@ -95,7 +88,7 @@ def prepare(graph, results, previous=None):
                            devices=sorted(k[1] for k, v in entities.items() if v > 1 and k[0] == "device"),
                            beneficiaries=sorted(k[1] for k, v in entities.items() if v > 1 and k[0] == "beneficiary")))
     results["groups"] = sorted(groups, key=lambda g: (-g["flagged"], -g["mean"], -g["volume"]))
-    return results
+    return results["groups"]
 
 
 def trace(graph, account, seed, hops):

@@ -108,8 +108,10 @@ def build_graph(stream: BinaryIO, filename: str):
     for txn, src, dst, amount, timestamp, device, beneficiary, label in frame.itertuples(
         index=False, name=None
     ):
-        graph.add_node(src, node_type="account")
-        graph.add_node(dst, node_type="account")
+        if src not in graph:
+            graph.add_node(src, node_type="account")
+        if dst not in graph:
+            graph.add_node(dst, node_type="account")
         graph.add_edge(
             src, dst, edge_type="transfer", txn_id=txn, amount=amount,
             timestamp=timestamp, device_id=device, label=label,

@@ -78,19 +78,27 @@ const QueueRow = memo(function QueueRow({ row, active, select, current }) {
   )
 })
 
-function RiskQueue({ selected, select, scoreVersion, open }) {
+function RiskQueue({ selected, select, scoreVersion, open, queue }) {
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState('All')
-  const query = useResource(fetchQueue, search.trim(), tab === 'All' ? '' : tab, search ? 220 : 0, scoreVersion)
+  const query = useResource(queue ? null : fetchQueue, '', '', 0, scoreVersion)
+  const accounts = queue ?? query.data
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return accounts?.filter(row => (tab === 'All' || row.severity === tab) &&
+      row.account_id.toLowerCase().includes(term))
+  }, [accounts, search, tab])
+  const [visible, setVisible] = useState(50)
+  const limit = Math.max(visible, selected && rows ? rows.findIndex(row => row.account_id === selected) + 1 : 0)
   const current = useRef(null)
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest' })
-  }, [selected, query.data])
+  }, [selected, rows])
   return (
     <section className="panel queue" aria-label="Prioritized Risk Queue">
       <div className="queue-tools">
         <h1><ListFilter />Prioritized Risk Queue
-          {query.data && <span className="queue-count font-mono">{number.format(query.data.length)}</span>}
+          {rows && <span className="queue-count font-mono">{number.format(rows.length)}</span>}
         </h1>
         <div className="work-actions">
           {['Rings','Cases','Validate'].map(name => <button className="btn" key={name} onClick={() => open(name)}>{name}</button>)}
@@ -98,16 +106,19 @@ function RiskQueue({ selected, select, scoreVersion, open }) {
         <label className="account-search">
           <Search size={16} />
           <input className="font-mono" type="search" placeholder="Search account ID" aria-label="Search account ID"
-            value={search} onChange={event => setSearch(event.target.value)} />
+            value={search} onChange={event => { setSearch(event.target.value); setVisible(50) }} />
         </label>
-        <Switch options={['All', 'High', 'Medium', 'Safe']} value={tab} change={setTab} label="Filter by severity" />
+        <Switch options={['All', 'High', 'Medium', 'Safe']} value={tab} change={value => { setTab(value); setVisible(50) }} label="Filter by severity" />
       </div>
-      {!query.data ? <Pending {...query} /> : query.data.length ? (
-        <div className="queue-list">
-          {query.data.map(row => (
+      {!rows ? <Pending {...query} /> : rows.length ? (
+        <div className="queue-list" key={JSON.stringify([tab, search, scoreVersion])} onScroll={({ currentTarget: list }) => {
+          if (limit < rows.length && list.scrollHeight - list.scrollTop - list.clientHeight < 500) setVisible(limit + 50)
+        }}>
+          {rows.slice(0, limit).map(row => (
             <QueueRow key={row.account_id} row={row} active={selected === row.account_id}
               select={select} current={current} />
           ))}
+          {limit < rows.length && <button className="btn" onClick={() => setVisible(limit + 50)}>Show more accounts</button>}
         </div>
       ) : (
         <div className="panel-empty">
@@ -320,12 +331,12 @@ function Inspector({ selected, scoreVersion, open }) {
   )
 }
 
-export default function Workspace({ scoreVersion, refresh }) {
+export default function Workspace({ queue, scoreVersion, refresh }) {
   const [selected, select] = useState(null)
   const [page, open] = useState('')
   return (
     <div className="workspace">
-      <RiskQueue {...{ selected, select, scoreVersion, open }} />
+      <RiskQueue {...{ selected, select, scoreVersion, open, queue }} />
       <GraphPanel {...{ selected, select, scoreVersion }} />
       <Inspector {...{ selected, scoreVersion, open }} />
       {page && <Investigation {...{ selected, select, page, open, refresh }} />}

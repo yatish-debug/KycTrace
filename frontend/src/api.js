@@ -35,6 +35,18 @@ async function request(path, { method = 'GET', data, file, params, download, sig
   return { blob: await response.blob(), filename: name ? decodeURIComponent(name) : download }
 }
 
+async function compressUpload(file, limit) {
+  if (!limit || file.size < 128 * 1024 || file.size > limit || !globalThis.CompressionStream) return file
+  try {
+    const stream = file.stream().pipeThrough(new CompressionStream('gzip'))
+    const blob = await new Response(stream).blob()
+    if (blob.size < file.size) return new File([blob], file.name, { type: 'application/gzip' })
+  } catch {
+    return file
+  }
+  return file
+}
+
 export const api = {
   investigations: () => request('/investigations'),
   trail: (id, seed, hops) => request(accountPath(id) + '/trail', { params: { seed, hops } }),
@@ -50,12 +62,14 @@ export const api = {
   benchmark: (dataset, file) => request('/benchmarks/' + dataset, { method: 'POST', file }),
   clearBenchmarks: () => request('/benchmarks', { method: 'DELETE' }),
   health: () => request('/health'),
-  status: () => request('/graph/status'),
+  status: () => request('/graph/status', { params: { workspace: true } }),
   schema: () => request('/config/schema'),
   saveSchema: data => request('/config/schema', { method: 'POST', data }),
   thresholds: () => request('/config/thresholds'),
   saveThresholds: data => request('/config/thresholds', { method: 'POST', data }),
-  upload: file => request('/graph/upload', { method: 'POST', file }),
+  upload: async (file, limit) => request('/graph/upload', {
+    method: 'POST', file: await compressUpload(file, limit), params: { workspace: true },
+  }),
   clear: () => request('/graph/clear', { method: 'DELETE' }),
   alerts: (params, signal) => request('/alerts', { params, signal }),
   detail: (id, signal) => request(accountPath(id) + '/detail', { signal }),
